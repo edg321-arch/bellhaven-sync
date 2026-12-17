@@ -1,0 +1,4 @@
+# Bellhaven CRM sync: scrape + match every day at 06:15 local time, before the sales team starts.
+# Install with:  crontab -e   (replace the path with where you cloned the repo)
+# The job only queues proposals for review. It cannot write to the CRM.
+15 6 * * * /path/to/bellhaven-sync/scripts/run_daily.sh

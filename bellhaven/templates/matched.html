@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block content %}
+<section class="panel card">
+  <h1 style="margin-top:0">Matched, no change</h1>
+  <p class="lead">Website locations whose CRM account already agrees with the website in the latest run. No proposal is created for these.</p>
+  <div class="scroll-x" style="margin-top:16px">
+    <table class="t" style="min-width:620px">
+      <thead><tr><th scope="col" style="width:34%">Website location</th><th scope="col" style="width:34%">CRM account</th>
+        <th scope="col" style="width:10%">Score</th><th scope="col" style="width:22%">Evidence</th></tr></thead>
+      <tbody>
+        {% for m in matched %}
+          <tr><th scope="row">{{ m.location }}</th><td>{{ m.account }} <span class="muted">…{{ m.account_id[-6:] }}</span></td><td>{{ m.score }}</td>
+            <td><details style="margin-top:-12px"><summary>{{ m.signals | length }} signals</summary><ul class="why">{% for s in m.signals %}<li>{{ s }}</li>{% endfor %}</ul></details></td></tr>
+        {% else %}
+          <tr><td class="muted">No runs yet.</td><td></td><td></td><td></td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% endblock %}

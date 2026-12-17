@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+{% block content %}
+<div style="display:flex; flex-direction:column; gap:16px">
+<section class="panel card">
+  <h1 style="margin-top:0">Pipeline runs</h1>
+  <p class="lead">Each run scrapes the website, re-reads the CRM and queues proposals. A run never writes to the CRM. "Skipped" counts proposals that were already approved or rejected, so they were not queued again.</p>
+  <div class="scroll-x" style="margin-top:16px">
+    <table class="t" style="min-width:720px">
+      <thead><tr><th scope="col" style="width:8%">Run</th><th scope="col" style="width:20%">Started (UTC)</th><th scope="col" style="width:11%">Website</th>
+        <th scope="col" style="width:9%">CRM</th><th scope="col" style="width:12%">Matched</th><th scope="col" style="width:8%">New</th>
+        <th scope="col" style="width:11%">Pending</th><th scope="col" style="width:10%">Skipped</th><th scope="col" style="width:11%">Superseded</th></tr></thead>
+      <tbody>
+        {% for r in runs %}
+          <tr><th scope="row">#{{ r.id }}</th><td>{{ r.started_at[:19].replace('T', ' ') }}</td><td>{{ r.stats.locations }}</td><td>{{ r.stats.accounts }}</td>
+            <td>{{ r.stats.matched_no_change }}</td><td>{{ r.stats.new }}</td><td>{{ r.stats.still_pending }}</td>
+            <td>{{ r.stats.already_decided }}</td><td>{{ r.stats.superseded }}</td></tr>
+        {% else %}
+          <tr><td class="muted">No runs yet.</td><td></td><td></td><td></td><td></td><td></td><td></td><td></td><td></td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% if runs and runs[0].stats.warnings %}
+    <h2>Warnings from the latest run</h2>
+    <ul class="why">{% for w in runs[0].stats.warnings %}<li>{{ w }}</li>{% endfor %}</ul>
+  {% endif %}
+  {% if counts.get('superseded') %}<p class="muted" style="margin:14px 0 0"><a href="{{ url_for('queue', status='superseded') }}">{{ counts.superseded }} superseded proposals</a> were dropped because the CRM or website changed before they were decided.</p>{% endif %}
+</section>
+
+<section class="panel card">
+  <h1 style="margin-top:0; font-size:22px">Audit log</h1>
+  <p class="lead">Every request the review app has sent to the CRM, newest first.</p>
+  <div class="scroll-x" style="margin-top:16px">
+    <table class="t" style="min-width:720px">
+      <thead><tr><th scope="col" style="width:20%">When (UTC)</th><th scope="col" style="width:10%">Proposal</th><th scope="col" style="width:26%">Request</th>
+        <th scope="col" style="width:36%">Body</th><th scope="col" style="width:8%">Status</th></tr></thead>
+      <tbody>
+        {% for a in audit %}
+          <tr><td>{{ a.at[:19].replace('T', ' ') }}</td><td>#{{ a.proposal_id }}</td><td><span class="mono">{{ a.method }} {{ a.path }}</span></td>
+            <td><span class="mono" style="overflow-wrap:anywhere">{{ a.body }}</span></td><td>{{ a.status }}</td></tr>
+        {% else %}
+          <tr><td class="muted">No writes yet.</td><td></td><td></td><td></td><td></td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+</div>
+{% endblock %}

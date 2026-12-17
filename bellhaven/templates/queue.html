@@ -1,0 +1,226 @@
+{% extends "base.html" %}
+{% block content %}
+{% if not current %}
+  <div class="panel card">
+    <h1 style="margin-top:0">Nothing here</h1>
+    <p class="lead">{% if tab == 'pending' %}The review queue is empty. Run the pipeline to look for new changes.{% else %}No proposals with this status yet.{% endif %}</p>
+  </div>
+{% else %}
+{% set p = current %}
+{% set b = p.body %}
+{% set ev = b.evidence %}
+{% set open = p.status in ('pending', 'failed') %}
+{% set pick = open and b.kind in ('update', 'reparent') %}
+<div class="layout">
+
+  <aside class="queue panel">
+    <div style="padding:0 8px 12px">
+      <div style="display:flex; justify-content:space-between; align-items:baseline">
+        {% if reviewed is not none %}<strong>{{ reviewed }} of {{ total }} reviewed</strong>
+        {% else %}<strong>{{ shown }} {{ 'approved' if tab == 'applied' else tab }}</strong>{% endif %}
+        <span class="muted">J / K to move</span>
+      </div>
+      {% if reviewed is not none %}<div class="bar"><div style="width: {{ (100 * reviewed / total) | round | int if total else 0 }}%"></div></div>{% endif %}
+    </div>
+    {% for label, rows in groups %}
+      <div class="group {{ 'sop' if label == 'Billing SOP' }}">{{ label }} · {{ rows | length }}</div>
+      {% for item in rows %}
+        <a class="q {{ 'on' if item.id == p.id }}" href="{{ url_for('queue', status=tab if tab != 'pending' else None, id=item.id) }}">
+          <div style="flex:1; min-width:0">
+            <div class="name">{{ item.body.facility or item.title }}</div>
+            <div class="muted">{% if item.status == 'failed' %}Write failed, needs another look. {% endif %}{{ item.body.short or kind_labels.get(item.kind, item.kind) }}</div>
+          </div>
+          {% if item.body.score is not none %}<div class="score">{{ item.body.score }}</div>{% endif %}
+        </a>
+      {% endfor %}
+    {% endfor %}
+  </aside>
+
+  <main class="detail">
+    <section class="panel card">
+      <div style="display:flex; flex-wrap:wrap; gap:10px; align-items:center">
+        <span class="tag {{ 'sop' if b.kind in ('chow', 'chow_link') }}">{{ kind_labels.get(b.kind, b.kind) }}</span>
+        {% if b.confidence == 'low' %}<span class="tag low">Low confidence, check carefully</span>{% endif %}
+        {% if not open %}<span class="tag {{ p.status }}">{{ 'approved' if p.status == 'applied' else p.status }}</span>{% endif %}
+        <span class="muted">Proposal {{ position }} of {{ shown }}{% if b.score is not none %} · match score {{ b.score }} / 100{% endif %}</span>
+      </div>
+      <h1>{{ b.facility or p.title }}</h1>
+      <p class="lead">{{ b.summary or p.title }}</p>
+      {% if not open %}<p class="muted" style="margin:8px 0 0">{{ p.decided_by }} · {{ p.decided_at }}{% if p.decision_note %} · “{{ p.decision_note }}”{% endif %}</p>{% endif %}
+
+      {% if p.status == 'failed' and p.result %}
+        <div class="callout error"><strong>The last attempt was not applied.</strong><div>{{ p.result.error }}</div></div>
+      {% endif %}
+      {% if hold and b.kind in ('chow', 'chow_link') %}
+        <div class="callout">
+          <strong>Billing hold: do not re-parent</strong>
+          <div>Lifetime revenue {{ money(ev.account.lifetime_revenue) }} and outstanding AR {{ money(ev.account.outstanding_ar) }}. Billing needs this account preserved exactly as it is.</div>
+        </div>
+      {% endif %}
+
+      <h2>{{ 'What approving writes' if open else ('What was written' if p.status == 'applied' else 'What was proposed') }}</h2>
+      <ol class="steps">
+        {% for s in steps %}
+        <li>
+          {% if pick and s.kind == 'field' %}<label><input type="checkbox" name="fields" value="{{ s.field }}" form="decision" checked aria-label="Include {{ s.field }}">{% endif %}
+          <span class="mono verb {{ s.verb }}">{{ s.verb }}</span>
+          <span>
+          {% if s.kind == 'create' %}Create <strong>{{ s.name }}</strong> under <strong>{{ s.parent }}</strong>, {{ s.rest }}.
+          {% elif s.kind == 'pointer' %}On the old account, set <span class="mono">chow_current_account</span> to the new account's id.
+          {% elif s.kind == 'untouched' %}Everything else on {{ 'the old' if b.kind == 'chow' else 'this' }} account stays untouched.
+          {% elif s.kind == 'note' %}Add note: {{ s.note_line }}
+          {% else %}Set <span class="mono">{{ s.field }}</span> from
+            <span class="was">{{ s.before_label or (s.before if s.before is not none and s.before != '' else '(empty)') }}</span>
+            to <span class="now">{{ s.after_label or s.after }}</span>{% if s.after_label %} <span class="muted mono">{{ s.after }}</span>{% endif %}
+          {% endif %}
+          </span>
+          {% if pick and s.kind == 'field' %}</label>{% endif %}
+        </li>
+        {% endfor %}
+      </ol>
+      {% if pick %}<p class="muted" style="margin:10px 0 0">Untick a field to leave it out. Unticked fields count as rejected and are not proposed again.</p>{% endif %}
+
+      {% if ev.reasons %}
+        <h2>Why</h2>
+        <ul class="why">{% for r in ev.reasons %}<li>{{ r }}</li>{% endfor %}</ul>
+      {% endif %}
+      {% if ev.signals %}
+        <details><summary>Match signals ({{ ev.signals | length }})</summary>
+          <ul class="why">{% for s in ev.signals %}<li>{{ s }}</li>{% endfor %}</ul></details>
+      {% endif %}
+    </section>
+
+    {% if p.status == 'applied' and p.result and p.result.verified %}
+    <section class="panel" style="padding:8px 14px 6px">
+      <div style="padding:12px 14px 4px"><strong>Read back from the CRM after the write</strong>
+        <div class="muted">The app re-read each account it touched and compared it with what it meant to write.</div></div>
+      <div class="scroll-x">
+        <table class="t" style="min-width:620px">
+          <thead><tr><th scope="col" style="width:22%">Account</th><th scope="col" style="width:22%">Field</th>
+            <th scope="col" style="width:22%">Intended</th><th scope="col" style="width:22%">In the CRM now</th><th scope="col" style="width:12%">Check</th></tr></thead>
+          <tbody>
+            {% for c in p.result.verified %}
+              {% set first = loop.first or loop.previtem.account_id != c.account_id %}
+              <tr><th scope="row">{% if first %}{{ c.account }} <span class="muted">…{{ c.account_id[-6:] }}</span>
+                  {% if crm_link(c.account_id) %}<div><a href="{{ crm_link(c.account_id) }}" target="_blank" rel="noopener" style="font-weight:400">Open in CRM</a></div>{% endif %}{% endif %}</th>
+                <td><span class="mono">{{ c.field }}</span></td><td style="overflow-wrap:anywhere">{{ c.expected }}</td><td style="overflow-wrap:anywhere">{{ c.actual }}</td>
+                <td><span class="v-{{ 'ok' if c.ok else 'bad' }}">{{ 'Matches' if c.ok else 'Differs' }}</span></td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </section>
+    {% endif %}
+
+    {% if b.cluster %}
+    <section class="panel" style="padding:8px 14px 6px">
+      <div style="padding:12px 14px 4px"><strong>Accounts at this address</strong>
+        <div class="muted">{{ b.cluster | length }} CRM accounts match this facility. One is kept and the others are marked as duplicates of it.</div></div>
+      <div class="scroll-x">
+        <table class="t" style="min-width:680px">
+          <thead><tr><th scope="col" style="width:27%">Account</th><th scope="col" style="width:24%">Parent</th><th scope="col" style="width:17%">Billing</th>
+            <th scope="col" style="width:9%">Contacts</th><th scope="col" style="width:7%">Score</th><th scope="col" style="width:16%">Role</th></tr></thead>
+          <tbody>
+            {% for c in b.cluster %}
+              <tr><th scope="row">{{ c.name }} <span class="muted">…{{ c.id[-6:] }}</span>
+                  {% if crm_link(c.id) %}<div><a href="{{ crm_link(c.id) }}" target="_blank" rel="noopener" style="font-weight:400">Open in CRM</a></div>{% endif %}</th>
+                <td>{{ c.parent | replace(' (Parent Account)', '') }}<div class="muted">{{ c.status }}</div></td>
+                <td>{{ money(c.revenue) }} revenue<div class="muted">{{ money(c.ar) }} AR{% if c.hold %} · hold{% endif %}</div></td>
+                <td>{{ c.contacts }}</td><td>{{ c.score }}</td>
+                <td>{% if c.keep %}<span class="v-ok">Kept</span>
+                    {% elif open %}<form method="post" action="{{ url_for('choose_survivor') }}">
+                      <input type="hidden" name="slug" value="{{ b.slug }}"><input type="hidden" name="account_id" value="{{ c.id }}">
+                      <button class="btn small" title="Keep this account instead and regenerate the proposals. Writes nothing to the CRM.">Keep this one</button></form>
+                    {% else %}<span class="v-muted">Duplicate</span>{% endif %}</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </section>
+    {% endif %}
+
+    <section class="panel" style="padding:8px 14px 6px">
+      <div class="scroll-x">
+        <table class="t" style="min-width:620px">
+          <thead><tr>
+            <th scope="col" style="width:16%">Evidence</th>
+            <th scope="col" style="width:34%">Website</th>
+            <th scope="col" style="width:34%">CRM account{% if ev.account %} …{{ ev.account.id[-6:] }}{% endif %}</th>
+            <th scope="col" style="width:16%">Verdict</th>
+          </tr></thead>
+          <tbody>
+            {% for label, site, crm, verdict, tone in rows %}
+              <tr><th scope="row">{{ label }}</th><td>{{ site }}</td><td>{{ crm }}</td><td><span class="v-{{ tone }}">{{ verdict }}</span></td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      <div class="muted" style="padding:10px 14px 12px">
+        {% if ev.location %}Source: <a href="{{ ev.location.url }}" target="_blank" rel="noopener">{{ ev.location.url.split('/', 3)[-1] }}</a>
+          <span>(linked from {{ ev.location.seen_on | join(', ') }})</span>{% endif %}
+        {% if ev.account and crm_link(ev.account.id) %} · <a href="{{ crm_link(ev.account.id) }}" target="_blank" rel="noopener">Open account in CRM</a>{% endif %}
+        {% if ev.account and ev.account.note %}<div>Existing note: {{ ev.account.note }}</div>{% endif %}
+      </div>
+    </section>
+
+    {% if open %}
+    <form id="decision" class="panel actions" method="post" action="{{ url_for('approve', proposal_id=p.id) }}">
+      {% if pick %}<input type="hidden" name="has_fields" value="1">{% endif %}
+      <input type="hidden" name="next_id" value="{{ next_id or prev_id or '' }}">
+      <div class="note">
+        <label class="field" for="note">Reviewer note (optional)</label>
+        <input id="note" type="text" name="note" placeholder="Saved with the decision">
+        {% if b.slug and b.account_id and b.kind != 'create' %}
+          <label class="muted"><input type="checkbox" name="not_same"> If rejecting: these are not the same facility</label>
+        {% endif %}
+      </div>
+      <button id="reject" class="btn reject" formaction="{{ url_for('reject', proposal_id=p.id) }}">Reject <kbd>R</kbd></button>
+      <button id="approve" type="button" class="btn approve">Approve and write to CRM <kbd>A</kbd></button>
+
+      <dialog id="confirm" aria-labelledby="confirm-title">
+        <h1 id="confirm-title">Write this to the CRM?</h1>
+        <p class="lead"><strong>{{ b.facility or p.title }}</strong> · {{ kind_labels.get(b.kind, b.kind) }}</p>
+        <p class="muted" id="confirm-count"></p>
+        <div style="display:flex; gap:12px; justify-content:flex-end; margin-top:18px">
+          <button type="button" class="btn" id="confirm-cancel">Cancel <kbd>Esc</kbd></button>
+          <button type="submit" class="btn approve" id="confirm-yes">Yes, write to CRM <kbd>Enter</kbd></button>
+        </div>
+      </dialog>
+    </form>
+    <div class="muted" style="padding:0 4px">Nothing is written until you approve. The account is re-read from the live CRM at that moment, and the write is refused if it has changed.</div>
+    {% endif %}
+  </main>
+</div>
+
+<script>
+  // Keyboard: J/K move through the queue, A approves, R rejects. Ignored while typing in a field.
+  const go = { j: {{ url_for('queue', status=tab if tab != 'pending' else None, id=next_id) | tojson if next_id else 'null' }},
+               k: {{ url_for('queue', status=tab if tab != 'pending' else None, id=prev_id) | tojson if prev_id else 'null' }} };
+  // Keep the selected item visible inside the queue list without scrolling the page.
+  const list = document.querySelector('aside.queue'), on = document.querySelector('a.q.on');
+  if (list && on) list.scrollTop = on.offsetTop - list.offsetTop - list.clientHeight / 2;
+  document.addEventListener('keydown', (e) => {
+    if (e.metaKey || e.ctrlKey || e.altKey || /INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) return;
+    if (document.getElementById('confirm')?.open) return;  // the dialog handles Enter and Esc itself
+    const key = e.key.toLowerCase();
+    if (go[key]) window.location = go[key];
+    if (key === 'a') document.getElementById('approve')?.click();
+    if (key === 'r') document.getElementById('reject')?.click();
+  });
+
+  // Approving never writes straight away: it opens a confirmation that says how many requests will be sent.
+  const dialog = document.getElementById('confirm');
+  document.getElementById('approve')?.addEventListener('click', () => {
+    const fields = document.querySelectorAll('input[name=fields]'), ticked = document.querySelectorAll('input[name=fields]:checked');
+    const total = {{ steps | selectattr('verb', 'ne', 'NONE') | list | length }} - (fields.length - ticked.length);
+    document.getElementById('confirm-count').textContent =
+      (fields.length && !ticked.length) ? 'No fields are ticked, so there is nothing to write.'
+      : total + (total === 1 ? ' change' : ' changes') + ' will be sent to the live CRM. The result is read back and shown afterwards.';
+    document.getElementById('confirm-yes').disabled = fields.length > 0 && !ticked.length;
+    dialog.showModal();
+    document.getElementById('confirm-yes').focus();
+  });
+  document.getElementById('confirm-cancel')?.addEventListener('click', () => dialog.close());
+</script>
+{% endif %}
+{% endblock %}

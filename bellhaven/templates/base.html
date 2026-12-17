@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bellhaven sync</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@600;700&display=swap">
+<style>
+  /* Palette follows the assessment page: cream ground, crimson accent, dark burgundy header. */
+  :root { --ground:#F7F2E7; --panel:#FFFFFF; --line:#E8DFCF; --line-strong:#D9CDB8;
+          --ink:#2A1215; --ink-soft:#4A3336; --muted:#6A5558;
+          --accent:#C32A47; --accent-dark:#8E1B31; --accent-tint:#FCEEF1; --accent-ring:#F2B8C4;
+          --header:#301719; --header-text:#E3D5C3;
+          --ok:#166534; --ok-tint:#DCFCE7; --hold:#78350F; --hold-tint:#FEF3C7; --hold-line:#FCD34D; --hold-ground:#FFFBEB; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:14px/1.45 Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; color:var(--ink); background:var(--ground); }
+  a { color:var(--accent); } a:hover { color:var(--accent-dark); }
+  button { font:inherit; cursor:pointer; }
+  h1, h2 { margin:0; }
+  .mono { font-family:ui-monospace, SFMono-Regular, Menlo, monospace; font-size:12.5px; }
+  .muted { color:var(--muted); font-size:13px; }
+
+  header.top { background:var(--header); padding:12px 28px; display:flex; flex-wrap:wrap; gap:12px 28px; align-items:center; }
+  .brand { font-family:'Space Grotesk', Inter, sans-serif; font-weight:700; font-size:18px; color:var(--ground); letter-spacing:-.01em; }
+  nav.tabs { display:flex; flex-wrap:wrap; gap:4px; }
+  nav.tabs a { padding:8px 12px; border-radius:8px; color:var(--header-text); text-decoration:none; }
+  nav.tabs a:hover { color:#fff; }
+  nav.tabs a.on { background:var(--accent); color:#fff; font-weight:600; }
+  .top-right { margin-left:auto; display:flex; flex-wrap:wrap; gap:14px; align-items:center; color:var(--header-text); font-size:13px; }
+  .btn { min-height:44px; padding:0 18px; border-radius:8px; border:1px solid var(--line-strong); background:var(--panel); color:var(--ink); font-weight:600; }
+  .btn.light { background:var(--ground); border-color:var(--ground); color:var(--header); }
+  .btn.approve { background:var(--ok); border-color:var(--ok); color:#fff; }
+  .btn.reject { border-color:var(--header); color:var(--header); }
+  .btn.small { min-height:36px; padding:0 12px; font-size:13px; }
+  .btn:disabled { opacity:.5; cursor:not-allowed; }
+  dialog { border:1px solid var(--line); border-radius:14px; padding:24px 28px; max-width:520px; width:calc(100% - 32px); color:var(--ink); box-shadow:0 20px 60px rgba(48,23,25,.3); }
+  dialog::backdrop { background:rgba(48,23,25,.45); }
+  dialog h1 { font-family:'Space Grotesk', Inter, sans-serif; font-size:22px; margin:0 0 8px; }
+  kbd { font-family:ui-monospace, SFMono-Regular, Menlo, monospace; font-size:12px; margin-left:6px; padding:1px 6px; border-radius:4px; border:1px solid currentColor; opacity:.85; }
+
+  .page { max-width:1440px; margin:0 auto; padding:24px 28px 40px; }
+  .flash { padding:10px 14px; border-radius:10px; margin-bottom:14px; border:1px solid var(--line); background:var(--panel); }
+  .flash.ok { border-color:#86EFAC; background:#F0FDF4; } .flash.warn { border-color:var(--hold-line); background:var(--hold-ground); }
+  .flash.error { border-color:var(--accent-ring); background:var(--accent-tint); }
+  .panel { background:var(--panel); border:1px solid var(--line); border-radius:12px; }
+
+  .layout { display:flex; flex-wrap:wrap; gap:24px; align-items:flex-start; }
+  aside.queue { flex:1 1 320px; max-width:420px; min-width:0; padding:16px 12px; position:sticky; top:16px; max-height:calc(100vh - 32px); overflow-y:auto; }
+  @media (max-width:760px) { aside.queue { position:static; max-height:320px; max-width:none; } }
+  main.detail { flex:999 1 560px; min-width:0; display:flex; flex-direction:column; gap:16px; }
+  .bar { height:6px; border-radius:3px; background:var(--line); margin-top:8px; }
+  .bar div { height:6px; border-radius:3px; background:var(--accent); min-width:6px; }
+  .group { padding:14px 12px 4px; font-size:12px; font-weight:600; letter-spacing:.04em; text-transform:uppercase; color:var(--muted); }
+  .group.sop { color:#8A4B00; }
+  a.q { display:flex; gap:10px; align-items:flex-start; padding:10px 12px; border-radius:8px; text-decoration:none; color:var(--ink); }
+  a.q:hover { background:var(--ground); color:var(--ink); }
+  a.q.on { background:var(--accent-tint); box-shadow:inset 0 0 0 1px var(--accent-ring); }
+  a.q .name { font-weight:600; } a.q .score { font-size:12px; color:var(--muted); } a.q.on .score { color:var(--accent-dark); font-weight:600; }
+
+  .tag { display:inline-block; padding:3px 10px; border-radius:999px; font-size:12px; font-weight:600; background:var(--ground); color:var(--ink-soft); }
+  .tag.sop, .tag.low { background:var(--hold-tint); color:var(--hold); }
+  .tag.applied { background:var(--ok-tint); color:#14532D; } .tag.rejected, .tag.failed { background:var(--header); color:#fff; }
+  .card { padding:24px 28px; }
+  .card h1 { margin:12px 0 6px; font-family:'Space Grotesk', Inter, sans-serif; font-size:30px; line-height:1.15; }
+  .card h2 { margin:24px 0 10px; font-size:13px; letter-spacing:.04em; text-transform:uppercase; color:var(--muted); }
+  .lead { margin:0; color:var(--ink-soft); font-size:15px; max-width:760px; }
+  .callout { margin-top:18px; padding:14px 16px; border-radius:10px; background:var(--hold-ground); border:1px solid var(--hold-line); color:var(--hold); }
+  .callout.error { background:var(--accent-tint); border-color:var(--accent-ring); color:var(--accent-dark); }
+  ol.steps { margin:0; padding:0; list-style:none; display:flex; flex-direction:column; gap:8px; }
+  ol.steps li { display:flex; gap:12px; align-items:baseline; }
+  ol.steps label { display:flex; gap:12px; align-items:baseline; cursor:pointer; }
+  .verb { padding:2px 8px; border-radius:6px; font-weight:600; background:var(--ground); color:var(--ink-soft); }
+  .verb.POST { background:var(--ok-tint); color:#14532D; } .verb.PATCH { background:#FCE4E9; color:var(--accent-dark); }
+  .was { color:var(--muted); text-decoration:line-through; } .now { font-weight:600; }
+  ul.why { margin:0; padding-left:18px; color:var(--ink-soft); } ul.why li { margin:3px 0; }
+  details summary { cursor:pointer; color:var(--muted); font-size:13px; margin-top:12px; }
+
+  table.t { border-collapse:separate; border-spacing:0; width:100%; }
+  table.t th, table.t td { text-align:left; vertical-align:top; padding:11px 14px; border-bottom:1px solid var(--line); }
+  table.t thead th { font-size:12px; letter-spacing:.04em; text-transform:uppercase; color:var(--muted); font-weight:600; }
+  table.t tbody th { font-weight:600; } table.t tbody tr:last-child > * { border-bottom:0; }
+  .v-ok { color:var(--ok); font-weight:600; } .v-muted { color:var(--muted); }
+  .v-bad, .v-hold { display:inline-block; padding:2px 9px; border-radius:999px; font-size:12.5px; font-weight:600; }
+  .v-bad { background:var(--header); color:#fff; } .v-hold { background:var(--hold-tint); color:var(--hold); }
+  .scroll-x { overflow-x:auto; }
+
+  .actions { position:sticky; bottom:12px; padding:16px 20px; display:flex; flex-wrap:wrap; gap:12px; align-items:flex-end; box-shadow:0 6px 24px rgba(48,23,25,.10); }
+  .actions .note { flex:1 1 280px; min-width:0; display:flex; flex-direction:column; gap:6px; }
+  .actions label.field { font-size:13px; font-weight:600; color:var(--ink-soft); }
+  input[type=text] { min-height:44px; padding:0 12px; border:1px solid var(--line-strong); border-radius:8px; font:inherit; width:100%; }
+  pre { background:var(--ground); padding:10px; border-radius:8px; overflow:auto; font-size:12.5px; margin:8px 0 0; }
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="brand">Bellhaven sync</div>
+  <nav class="tabs">
+    <a href="{{ url_for('queue') }}" class="{{ 'on' if tab == 'pending' }}">Review queue {{ counts.pending }}</a>
+    <a href="{{ url_for('queue', status='applied') }}" class="{{ 'on' if tab == 'applied' }}">Approved {{ counts.get('applied', 0) }}</a>
+    <a href="{{ url_for('queue', status='rejected') }}" class="{{ 'on' if tab == 'rejected' }}">Rejected {{ counts.get('rejected', 0) }}</a>
+    <a href="{{ url_for('matched') }}" class="{{ 'on' if tab == 'matched' }}">Matched, no change {{ counts.matched }}</a>
+    <a href="{{ url_for('runs') }}" class="{{ 'on' if tab == 'runs' }}">Runs and audit log</a>
+  </nav>
+  <div class="top-right">
+    {% if last_run %}<span>Last run {{ last_run.started_at[:16].replace('T', ' ') }} UTC · {{ last_run.stats.locations }} locations · {{ last_run.stats.accounts }} accounts</span>
+    {% else %}<span>No runs yet</span>{% endif %}
+    <form method="post" action="{{ url_for('run_now') }}">
+      <button class="btn light" title="Scrape, match and queue proposals. Never writes to the CRM.">Run pipeline</button>
+    </form>
+  </div>
+</header>
+<div class="page">
+  {% for category, message in get_flashed_messages(with_categories=true) %}
+    <div class="flash {{ category }}">{{ message }}</div>
+  {% endfor %}
+  {% block content %}{% endblock %}
+</div>
+</body>
+</html>
